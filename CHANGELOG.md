@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.0.9 (pre-alpha)
+
+Adapters:
+- Fixed bug in `NOWAdapter` that attributed a read after hash change to a write effect.
+- Fixed bug in `OpenLineageAdapter` that based `state ids` on the last `observed id` instead of its associated recorded state.
+
 ## v0.0.8 (pre-alpha)
 
 Exception typing and facade:

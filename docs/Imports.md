@@ -105,9 +105,14 @@ Repeated events for the same `runId` are combined as additive observations of
 that one execution. The Job namespace and name provide its Actor/definition
 identity, while lifecycle events supply status and timestamps when present.
 
-Each distinct Dataset output occurrence becomes one explicit State identity in
-`S`. Repeated outputs therefore remain distinct occurrences. An OpenLineage
-`datasetVersion` facet does not replace or define those TIDE State identities.
+When OpenLineage records a `datasetVersion`, the adapter uses the Dataset
+namespace, name, and version to identify the State in `S`. Inputs and outputs
+that name the same version of the same Dataset share that State.
+
+Without a recorded version, the adapter identifies the State by Dataset, run,
+and whether it is an input or output. Repeated mentions of that same State
+within a run are deduplicated. An unversioned input is not linked to a guessed
+producer.
 
 OpenLineage does not ordinarily capture the Dataset's runtime value or Python
 type, so that value evidence remains unknown/opaque. The adapter preserves the

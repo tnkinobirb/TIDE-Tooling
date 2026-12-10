@@ -71,7 +71,6 @@ class NOWMeta:
         print(rendered)
         return rendered
 
-
 class NOWAdapter:
     """Capture or project one noWorkflow trial as a TIDE Trace."""
 
@@ -212,6 +211,9 @@ class NOWAdapter:
                     output=before,
                     target_existed=True,
                 ))
+
+            if mode.startswith("r") and "+" not in mode:
+                continue
 
             write_observed = after is not None and (
                 before != after or mode.startswith(("w", "x"))
@@ -621,7 +623,6 @@ class NOWAdapter:
                 "TIDE.now requires the optional dependency: pip install tide-tooling[now]"
             ) from error
 
-
 class OpenLineageAdapter:
     """Project explicit OpenLineage run and dataset evidence into a TIDE Model."""
 
@@ -645,96 +646,78 @@ class OpenLineageAdapter:
 
     def to_model(self):
         runs = {}
-        states = set()
-        state_projection = {}
-        inputs = []
-        outputs = []
-        latest_state = {}
-        next_version = defaultdict(int)
+        states = {}
+        inputs, outputs = set(), set()
         actor_occurrences = defaultdict(int)
+        statuses = {
+            "START": "running",
+            "RUNNING": "running",
+            "COMPLETE": "succeeded",
+            "FAIL": "failed",
+            "ABORT": "aborted",
+        }
 
-        def state_for(dataset_id, *, produced):
-            if not produced and dataset_id in latest_state:
-                return latest_state[dataset_id]
-
-            version = next_version[dataset_id]
-            next_version[dataset_id] += 1
-            state_id = self._state_id(dataset_id, version)
-            states.add(state_id)
-            namespace, name = dataset_id
-            state_projection[state_id] = (
-                "__openlineage__",
-                f"{namespace}/{name}",
-                version,
-            )
-            latest_state[dataset_id] = state_id
-            return state_id
-
-        # One runId is one execution. Repeated lifecycle Events add facts to
-        # that execution; they never create another execution or State write.
         for event in self.events:
             run_id = self._required(event.get("run", {}), "runId", "run")
             job = event.get("job", {})
-            job_id = (self._required(job, "namespace", "job"), self._required(job, "name", "job"))
+            job_id = (
+                self._required(job, "namespace", "job"),
+                self._required(job, "name", "job"),
+            )
+
             record = runs.get(run_id)
             if record is None:
-                occurrence = actor_occurrences[job_id]
-                actor_occurrences[job_id] += 1
                 record = runs[run_id] = {
                     "job": job_id,
-                    "inputs": {},
-                    "outputs": {},
-                    "occurrence": occurrence,
+                    "occurrence": actor_occurrences[job_id],
                     "status": None,
                     "start": None,
                     "end": None,
                 }
-            if record["job"] != job_id:
+                actor_occurrences[job_id] += 1
+            elif record["job"] != job_id:
                 raise ValueError(f"OpenLineage run {run_id!r} names more than one Job")
 
             event_type = event.get("eventType")
             event_time = event.get("eventTime")
-            if event_type in {"START", "RUNNING", "COMPLETE", "FAIL", "ABORT"}:
-                record["status"] = {
-                    "START": "running",
-                    "RUNNING": "running",
-                    "COMPLETE": "succeeded",
-                    "FAIL": "failed",
-                    "ABORT": "aborted",
-                }[event_type]
+            if event_type in statuses:
+                record["status"] = statuses[event_type]
             if event_type == "START" and record["start"] is None:
                 record["start"] = event_time
             if event_type in {"COMPLETE", "FAIL", "ABORT"}:
                 record["end"] = event_time
 
-            # Inputs are observations of the latest State already established
-            # for that Dataset. With no represented producer, the State is an
-            # ordinary external TIDE input State.
-            for dataset in event.get("inputs") or ():
-                dataset_id = self._dataset_id(dataset)
-                if dataset_id in record["inputs"]:
-                    continue
-                state_id = state_for(dataset_id, produced=False)
-                record["inputs"][dataset_id] = state_id
-                inputs.append([run_id, state_id])
+            for field, edges in (("inputs", inputs), ("outputs", outputs)):
+                for dataset in event.get(field) or ():
+                    dataset_id = self._dataset_id(dataset)
+                    version = (
+                        dataset.get("facets", {}).get("version", {}).get("datasetVersion")
+                    )
+                    if version is None:
+                        version = ["unversioned", field, run_id]
 
-            # Every distinct output Dataset of this Run is one normal TIDE
-            # write occurrence and therefore advances that Reference version.
-            for dataset in event.get("outputs") or ():
-                dataset_id = self._dataset_id(dataset)
-                if dataset_id in record["outputs"]:
-                    continue
-                state_id = state_for(dataset_id, produced=True)
-                record["outputs"][dataset_id] = state_id
-                outputs.append([run_id, state_id])
+                    state_id = self._state_id(dataset_id, version)
+                    states[state_id] = dataset_id
+                    edges.add((run_id, state_id))
 
-        model = {
+        # These numbers are only for the Trace, not for matching reads to writes.
+        next_version = defaultdict(int)
+        state_projection = {}
+        for state_id in sorted(states):
+            namespace, name = dataset_id = states[state_id]
+            state_projection[state_id] = (
+                "__openlineage__", f"{namespace}/{name}", next_version[dataset_id]
+            )
+            next_version[dataset_id] += 1
+        self._state_projection = state_projection
+
+        return {
             "host": "OpenLineage",
             "host_record": copy.deepcopy(self.host_record),
             "E": sorted(runs),
             "S": sorted(states),
-            "I": sorted(inputs),
-            "O": sorted(outputs),
+            "I": [list(edge) for edge in sorted(inputs)],
+            "O": [list(edge) for edge in sorted(outputs)],
             "executions": {
                 run_id: {
                     "actor": {
@@ -751,8 +734,6 @@ class OpenLineageAdapter:
                 for run_id, record in runs.items()
             },
         }
-        self._state_projection = state_projection
-        return model
 
     def to_trace(self, **from_model_options):
         from tide_tooling.tooling_core.engine.tide_model import TIDEModel

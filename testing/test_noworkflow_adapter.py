@@ -333,6 +333,21 @@ def test_tide_now_capture_uses_main_collection(monkeypatch, tmp_path):
     assert NOWAdapter.capture(script) is sentinel
     assert calls[0][0][4:6] == ["-c", "main"]
 
+def test_read_only_file_change_is_not_attributed_to_reader():
+    access = SimpleNamespace(
+        id=1, activation_id=1, checkpoint=1.0, name="data.txt",
+        mode="r", content_hash_before="old", content_hash_after="new",
+    )
+    trial = SimpleNamespace(id=1, file_accesses=[access])
+    owner = SimpleNamespace(
+        node_options={"record_kind": "activation", "activation_id": 1},
+        effects=[], writes=[],
+    )
+
+    NOWAdapter._attach_file_accesses(trial, [owner])
+
+    assert [effect.effect for effect in owner.effects] == [Effects.READ]
+    assert owner.writes == []
 
 def test_tide_now_capture_still_handles_zero_argument_pipeline(tmp_path, request):
     if find_spec("noworkflow") is None:
