@@ -1048,10 +1048,15 @@ def test_to_model_exports_every_dynamic_expansion_and_round_trips_them():
         edge["e"]: edge["s"]
         for edge in model["O"]
     }
+    aliases = {
+        exec_id: alias
+        for alias, exec_id in model["execution_ids"].items()
+    }
     consumer_exec_id = trace.log[-1].exec_id
+    consumer_alias = aliases[consumer_exec_id]
     expected_inputs = {
-        (consumer_exec_id, output_state_by_exec[trace.log[0].exec_id]),
-        (consumer_exec_id, output_state_by_exec[trace.log[1].exec_id]),
+        (consumer_alias, output_state_by_exec[aliases[trace.log[0].exec_id]]),
+        (consumer_alias, output_state_by_exec[aliases[trace.log[1].exec_id]]),
     }
 
     assert {

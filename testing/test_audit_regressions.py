@@ -713,17 +713,17 @@ def test_capture_model_query_and_bundle_preserve_exact_relationships():
     restored_model = restored.to_model(enrich=False)
     assert restored_model.get("host") == model.get("host")
     assert {
-        (edge["exec_id"], edge["state_id"])
+        tuple(edge)
         for edge in restored_model["I"]
     } == {
-        (edge["exec_id"], edge["state_id"])
+        tuple(edge)
         for edge in model["I"]
     }
     assert {
-        (edge["exec_id"], edge["state_id"])
+        tuple(edge)
         for edge in restored_model["O"]
     } == {
-        (edge["exec_id"], edge["state_id"])
+        tuple(edge)
         for edge in model["O"]
     }
 

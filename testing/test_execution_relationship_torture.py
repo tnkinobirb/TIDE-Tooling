@@ -569,9 +569,9 @@ def test_torture_models_retain_invalid_and_unmapped_truth():
     assert orphan_report["semantically_valid"] is False
     from tide_tooling.tooling_core.engine.tide_model import TIDEModel
 
-    assert TIDE.from_model(orphan).to_model(enrich=False) == TIDEModel.normalise(
-        orphan
-    )
+    assert TIDEModel.normalise(
+        TIDE.from_model(orphan).to_model(enrich=False)
+    ) == TIDEModel.normalise(orphan)
 
     source = {
         "E": ["producer", "consumer", "outside"],

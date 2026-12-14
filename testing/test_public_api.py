@@ -487,7 +487,7 @@ def test_from_model_structural_identity_is_explicit_and_reversible():
     assert set(literal.to_model()["S"]) == set(model["S"])
     ordinary_model = structural.to_model()
     canonical_model = structural.to_model(identity_mode="structural")
-    assert ordinary_model == TIDEModel.normalise(model)
+    assert TIDEModel.normalise(ordinary_model) == TIDEModel.normalise(model)
     assert _model_carriers(canonical_model) == (
         {"exec_0", "exec_1"},
         {"state_0", "state_1"},
@@ -633,21 +633,21 @@ def test_structural_aliases_ignore_supplied_array_order():
     shown = trace.show(color=False, structural=True)
 
     assert structural["I"] == [
-        {"exec_id": "exec_1", "state_id": "state_0"},
-        {"exec_id": "exec_1", "state_id": "state_1"},
-        {"exec_id": "exec_2", "state_id": "state_4"},
-        {"exec_id": "exec_3", "state_id": "state_5"},
-        {"exec_id": "exec_4", "state_id": "state_4"},
-        {"exec_id": "exec_5", "state_id": "state_6"},
+        ["exec_1", "state_0"],
+        ["exec_1", "state_1"],
+        ["exec_2", "state_4"],
+        ["exec_3", "state_5"],
+        ["exec_4", "state_4"],
+        ["exec_5", "state_6"],
     ]
     assert structural["O"] == [
-        {"exec_id": "exec_0", "state_id": "state_5"},
-        {"exec_id": "exec_0", "state_id": "state_6"},
-        {"exec_id": "exec_1", "state_id": "state_4"},
-        {"exec_id": "exec_2", "state_id": "state_3"},
-        {"exec_id": "exec_3", "state_id": "state_0"},
-        {"exec_id": "exec_4", "state_id": "state_2"},
-        {"exec_id": "exec_5", "state_id": "state_1"},
+        ["exec_0", "state_5"],
+        ["exec_0", "state_6"],
+        ["exec_1", "state_4"],
+        ["exec_2", "state_3"],
+        ["exec_3", "state_0"],
+        ["exec_4", "state_2"],
+        ["exec_5", "state_1"],
     ]
     assert "wrote: opaque<TIDEUnknownValue>" in shown
     assert "as __model__:state_5[v0]" in shown
@@ -850,7 +850,7 @@ def test_trace_without_schema_host_record_defaults_to_none():
     assert trace.host is None
     assert trace.host_record is None
     assert "host_record" not in trace.to_model()
-    assert trace.to_dict()["host_record"] is None
+    assert "host_record" not in trace.to_dict()
 
 
 @pytest.mark.parametrize(
@@ -892,10 +892,7 @@ def test_model_incidence_accepts_explicit_compact_and_pair_forms(
     assert set(report.direct_handoffs) == {
         ("produce", "shared", "consume"),
     }
-    assert trace.to_model()["I"] == [{
-        "exec_id": "consume",
-        "state_id": "shared",
-    }]
+    assert trace.to_model()["I"] == [["consume", "shared"]]
 
 
 @pytest.mark.parametrize(
@@ -1062,9 +1059,7 @@ def test_from_model_preserves_explicit_unknown_producer():
     assert exported["host"] == model["host"]
     assert set(exported["E"]) == set(model["E"])
     assert set(exported["S"]) == set(model["S"])
-    assert exported["I"] == [
-        {"exec_id": "exec0", "state_id": "state0"},
-    ]
+    assert exported["I"] == [["exec0", "state0"]]
     assert _incidence_pairs(exported["O"]) == {
         ("unknown", "state0"),
         ("exec0", "state1"),
@@ -1159,9 +1154,7 @@ def test_from_model_every_state_reference_has_a_tool_producer():
     exported = trace.to_model()
     assert set(exported["E"]) == set(model["E"])
     assert set(exported["S"]) == set(model["S"])
-    assert exported["I"] == [
-        {"exec_id": "exec0", "state_id": "boundary"},
-    ]
+    assert exported["I"] == [["exec0", "boundary"]]
     assert _incidence_pairs(exported["O"]) == {
         ("unknown", "boundary"),
         ("unknown", "isolated"),
@@ -1664,7 +1657,7 @@ def test_tide_model_explicit_invalidity_cases_fail(
     assert report["semantically_valid"] is False, case
     assert any(message in error for error in report["errors"])
     trace = TIDE.from_model(model)
-    assert trace.to_model(enrich=False) == TIDEModel.normalise(model)
+    assert TIDEModel.normalise(trace.to_model(enrich=False)) == TIDEModel.normalise(model)
 
 
 def test_tide_model_exact_judgments_match_hard_coded_oracle():
@@ -1767,14 +1760,8 @@ def test_tide_model_and_bundle_round_trips_preserve_kernel_and_judgments():
 
     for candidate in (model_round_trip, bundle_round_trip):
         candidate_kernel = {
-            "I": {
-                (edge["exec_id"], edge["state_id"])
-                for edge in candidate["I"]
-            },
-            "O": {
-                (edge["exec_id"], edge["state_id"])
-                for edge in candidate["O"]
-            },
+            "I": _incidence_pairs(candidate["I"]),
+            "O": _incidence_pairs(candidate["O"]),
         }
         report = TIDE.report_model_validity(candidate)
 
@@ -1797,12 +1784,13 @@ def test_tide_and_trace_to_model_export_native_execution_evidence():
         "global:payload[v0]",
         "global:result[v0]",
     }
-    assert from_instance["states"]["global:payload[v0]"]["value"] == {
+    payload_value = from_instance["states"]["global:payload[v0]"]
+    assert from_instance["values"][payload_value]["value"] == {
         "ok": True,
     }
-    assert from_instance["I"][0]["state_id"] == "global:payload[v0]"
+    assert from_instance["I"][0][1] == "global:payload[v0]"
     assert any(
-        edge["state_id"] == "global:payload[v0]"
+        edge[1] == "global:payload[v0]"
         for edge in from_instance["O"]
     )
 
@@ -1819,11 +1807,11 @@ def test_to_model_retains_recorded_external_observation_producers():
     report = TIDE.report_model_validity(exported)
 
     produced_states = {
-        edge["state_id"]
+        edge[1]
         for edge in exported["O"]
     }
     consumed_states = {
-        edge["state_id"]
+        edge[1]
         for edge in exported["I"]
     }
     assert consumed_states <= produced_states
@@ -1847,7 +1835,9 @@ def test_model_import_retains_state_without_represented_producer():
         "has no represented producer" in error
         for error in report["errors"]
     )
-    assert TIDE.from_model(model).to_model(enrich=False) == TIDEModel.normalise(model)
+    assert TIDEModel.normalise(
+        TIDE.from_model(model).to_model(enrich=False)
+    ) == TIDEModel.normalise(model)
 
 
 def test_declared_execution_without_incidence_remains_represented():
@@ -1941,14 +1931,8 @@ def test_model_carriers_and_relations_use_set_semantics():
     assert report["semantically_valid"] is True
     assert report["counts"]["inputs"] == 1
     assert report["counts"]["outputs"] == 1
-    assert exported["I"] == [{
-        "exec_id": "consume",
-        "state_id": "shared",
-    }]
-    assert exported["O"] == [{
-        "exec_id": "produce",
-        "state_id": "shared",
-    }]
+    assert exported["I"] == [["consume", "shared"]]
+    assert exported["O"] == [["produce", "shared"]]
     assert set(exported["E"]) == {"produce", "consume"}
     assert exported["S"] == ["shared"]
 
@@ -2000,6 +1984,6 @@ def test_from_model_rejects_only_structurally_invalid_documents(model, message):
         return
 
     trace = TIDE.from_model(model)
-    assert trace.to_model() == TIDEModel.normalise(model)
+    assert TIDEModel.normalise(trace.to_model()) == TIDEModel.normalise(model)
     assert report["semantically_valid"] is False
     assert any(message in error for error in report["errors"])

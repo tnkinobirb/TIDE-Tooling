@@ -90,6 +90,17 @@ def _prepare_tide_comparison(
     execution_map,
     state_map,
 ):
+    source = TIDEModel._load(source)
+    target = TIDEModel._load(target)
+    source_execution_ids = source.get("execution_ids", {})
+    target_execution_ids = target.get("execution_ids", {})
+    if mapping == "supplied" and execution_map is not None:
+        execution_map = {
+            source_execution_ids.get(source_id, source_id):
+            target_execution_ids.get(target_id, target_id)
+            for source_id, target_id in execution_map.items()
+        }
+
     source = TIDEModel.normalise(source)
     target = TIDEModel.normalise(target)
     source_validity = TIDEModel.report_validity(source)

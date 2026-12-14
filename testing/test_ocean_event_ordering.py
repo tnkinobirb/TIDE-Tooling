@@ -1769,7 +1769,12 @@ def test_untracked_input_mutation_creates_a_consumer_attributed_version(capsys):
     capsys.readouterr()
 
     model = trace.to_model(enrich=True)
-    assert repr(consumer.producer_occurrence_id) in model["executions"]
+    consumer_alias = next(
+        alias
+        for alias, exec_id in model["execution_ids"].items()
+        if exec_id == repr(consumer.producer_occurrence_id)
+    )
+    assert consumer_alias in model["executions"]
     round_tripped_model = TIDE.from_model(model).to_model(
         enrich=True,
     )

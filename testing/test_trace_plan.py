@@ -241,7 +241,9 @@ def test_undeclared_runtime_occurrence_is_not_added_to_the_plan():
         tide_plan=_plan_for([expected]),
     )
 
-    assert trace.to_model(enrich=False)["E"] == ["external[0]"]
+    model = trace.to_model(enrich=False)
+    assert model["E"] == ["0"]
+    assert model["execution_ids"] == {"0": "external[0]"}
     assert trace.plan["E"] == ["<lambda>[0]"]
 
 
@@ -257,7 +259,9 @@ def test_undeclared_runtime_occurrence_does_not_shift_the_plan_numbering():
         tide_plan=_plan_for([expected]),
     )
 
-    assert trace.to_model(enrich=False)["E"] == ["shared[0]"]
+    model = trace.to_model(enrich=False)
+    assert model["E"] == ["0"]
+    assert model["execution_ids"] == {"0": "shared[0]"}
     assert trace.plan["E"] == ["shared[0]"]
     assert trace.plan["O"] == [{
         "exec_id": "shared[0]",

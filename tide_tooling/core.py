@@ -626,8 +626,9 @@ class TIDE:
         *,
         override_host_as=None,
         enrich=True,
-        incidence_format="explicit",
+        incidence_format="pairs",
         identity_mode="literal",
+        truncate_limit=100,
     ):
         """Export this instance's Trace as the interoperable TIDE Model."""
         return self.trace().to_model(
@@ -635,6 +636,7 @@ class TIDE:
             enrich=enrich,
             incidence_format=incidence_format,
             identity_mode=identity_mode,
+            truncate_limit=truncate_limit,
         )
     @classmethod
     def report_model_validity(cls, model, *, host=None):

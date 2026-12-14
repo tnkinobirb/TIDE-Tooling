@@ -1,6 +1,6 @@
 [project]
 name = "tide-tooling"
-version = "0.0.9"
+version = "0.0.10"
 description = "Queryable execution provenance for Python"
 readme = "README.md"
 authors = [

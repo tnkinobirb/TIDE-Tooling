@@ -136,7 +136,7 @@ def test_structural_model_keeps_origin_without_schema_metadata():
         "E": ["exec_0"],
         "S": ["state_0"],
         "I": [],
-        "O": [{"exec_id": "exec_0", "state_id": "state_0"}],
+        "O": [["exec_0", "state_0"]],
         "executions": {"exec_0": {"original_id": "run"}},
         "states": {"state_0": {"original_id": "result"}},
     }
@@ -266,7 +266,7 @@ def test_large_symmetric_fan_out_is_pruned_by_proven_interchangeability():
     assert len(canonical["I"]) == branch_count
     assert len(canonical["O"]) == branch_count
     assert {
-        edge["exec_id"]
+        edge[0]
         for edge in canonical["O"]
     } == {"exec_0"}
 

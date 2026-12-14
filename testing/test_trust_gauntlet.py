@@ -56,7 +56,7 @@ def _exec_id(model, actor):
     matches = [
         execution_id
         for execution_id, metadata in model["executions"].items()
-        if metadata.get("actor", {}).get("name") == actor
+        if model["actors"][metadata["actor"]]["name"] == actor
     ]
     assert len(matches) == 1, (actor, matches)
     return matches[0]
@@ -280,10 +280,7 @@ def test_gauntlet_declared_store_event_trace_and_model_agree(gauntlet_run):
     actual_mem = runner_store.registry.resolve_runner_store(runner.id, "mem")
     assert runner_store.exists(actual_mem, "temporary") is False
     assert runner_store.exists(actual_mem, "never") is False
-    assert not any(
-        metadata.get("reference") == "mem:never"
-        for metadata in model["states"].values()
-    )
+    assert not any("never" in state_id for state_id in model["S"])
     delete_effects = [
         effect
         for record in trace.execs.values()
@@ -607,8 +604,8 @@ def test_gauntlet_mutation_metadata_is_outside_the_kernel(gauntlet_run):
     def mutate(target, _, __):
         target["host"] = "mutated-host"
         target["host_record"] = {"irrelevant": True}
-        next(iter(target["executions"].values()))["actor"]["name"] = "renamed"
-        next(iter(target["states"].values()))["value"] = "changed"
+        next(iter(target["actors"].values()))["name"] = "renamed"
+        next(iter(target["values"].values()))["value"] = "changed"
 
     report = _mutation_report(trace, mutate)
     assert report["models"]["target"]["semantically_valid"] is True

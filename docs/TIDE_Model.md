@@ -123,6 +123,27 @@ A Trace can be projected to the Model surface:
 model = trace.to_model()
 ```
 
+By default, `I` and `O` are represented as `[execution, state]` pairs.
+`incidence_format="explicit"` and `incidence_format="compact"` remain
+available when named incidence fields are preferred.
+
+For native Traces, execution occurrences use their sequence IDs as short
+string identities. `execution_ids` maps those identities to the original
+execution IDs. Repeated actor and value enrichment is stored once in `actors`
+and `values`, then referenced by alias from `executions` and `states`.
+
+```python
+model = trace.to_dict()
+```
+
+`Trace.to_dict()` returns a JSON-safe enriched Model view. Value
+representations are truncated to 100 characters by default:
+
+```python
+trace.to_dict(truncate_limit=2000)
+trace.to_dict(truncate_limit=None)
+```
+
 and a Model document can be projected into an inspectable Trace:
 
 ```python

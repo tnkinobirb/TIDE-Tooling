@@ -190,11 +190,14 @@ def test_path_groups_parallel_handoffs_into_execution_paths(
 
     exported = challenge_trace.to_model(enrich=False)
     producers = {
-        edge["exec_id"]
+        edge[0]
         for edge in exported["O"]
-        if edge["state_id"] == "s:atlas_x_graphic"
+        if edge[1] == "s:atlas_x_graphic"
     }
-    assert producers == {"e:13:convert"}
+    assert {
+        exported.get("execution_ids", {}).get(producer, producer)
+        for producer in producers
+    } == {"e:13:convert"}
     assert TIDE.report_model_validity(exported)["unique_creation"] is False
 
 

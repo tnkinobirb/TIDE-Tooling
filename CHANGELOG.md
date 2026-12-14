@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.0.10 (pre-alpha)
+
+Trace.to_model():
+- Model now uses a more compact representation.
+- Defaults to incidence pairs.
+
+Trace.to_dict():
+- `to_dict()` now uses `to_model()` with enrichment.
+
 ## v0.0.9 (pre-alpha)
 
 Adapters:

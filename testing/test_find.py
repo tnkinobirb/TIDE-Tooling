@@ -111,7 +111,8 @@ def test_actor_occurrences_are_trace_wide_across_runners(trace):
         "B[1]",
         "B[2]",
     ]
-    assert [identity for identity in trace.to_model(enrich=False)["E"] if identity.startswith("B[")] == [
+    model = trace.to_model(enrich=False)
+    assert [identity for identity in model["execution_ids"].values() if identity.startswith("B[")] == [
         "B[0]",
         "B[1]",
         "B[2]",

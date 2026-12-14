@@ -124,7 +124,7 @@ def test_trace_literal_and_structural_views_include_external_projection(
     assert "e:08:load_csv_file_into_table" in literal
     assert "TRACE | 13 executions shown" in structural
     assert data["host"] == "Third Provenance Challenge"
-    assert data["model_context"]["identity_mode"] == "literal"
+    assert challenge_trace.model_context["identity_mode"] == "literal"
     json.dumps(data)
 
 

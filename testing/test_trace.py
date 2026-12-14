@@ -1,8 +1,10 @@
 import json
-from tide_tooling import TIDE
+import pytest
+from tide_tooling import TIDE, TIDEOpaqueValue
 from tide_tooling.core import Trace, ExecRecord, Actor
 from tide_tooling.tooling_core.engine.events import Cause
 from tide_tooling.tooling_core.engine.tide_logging import Inputs, WriteRecord
+from tide_tooling.tooling_core.engine.tide_model import TIDEModel
 
 def test_event_semantically_equals_exec():
     def assert_exec_record_semantic_equivalence(a: ExecRecord, b: ExecRecord):
@@ -454,39 +456,37 @@ def test_trace_to_dict_preserves_relationships_by_exec_seq_id():
     trace = create_trace_fixture()
     data = trace.to_dict()
 
-    expected_sources = {}
-    for record in trace.log:
-        expected_sources.setdefault(
-            (record.runner_id, record.pipeline_id),
-            [],
-        ).append(record.seq_id)
-
-    assert {
-        (source["run"], source["pipeline_id"]): source["exec_seq_ids"]
-        for source in data["sources"]
-    } == expected_sources
-
-    assert {
-        actor["id"]: actor["exec_seq_ids"]
-        for actor in data["actors"]
-    } == {
-        record.producer_id.to_dict()["id"]: [record.seq_id]
-        for record in trace.log
+    assert data["E"] == ["0", "1", "2"]
+    assert data["execution_ids"] == {
+        "0": "A[0]",
+        "1": "B[0]",
+        "2": "C[0]",
     }
+    assert data["I"] == [["1", "global:@seed[v0]"]]
+    assert data["O"] == [
+        ["0", "global:@seed[v0]"],
+        ["1", "global:@result[v0]"],
+        ["2", "global:@seed[v1]"],
+    ]
 
-    ref_versions = {
-        (entry["ref"], entry["version"]): entry
-        for entry in data["ref_versions"]
-    }
-    assert ref_versions[("global:@seed", 0)]["producers"] == [0]
-    assert ref_versions[("global:@seed", 0)]["consumers"] == [1]
-    assert ref_versions[("global:@result", 0)]["producers"] == [1]
-    assert ref_versions[("global:@result", 0)]["consumers"] == []
-    assert ref_versions[("global:@seed", 1)]["producers"] == [2]
-    assert ref_versions[("global:@seed", 1)]["consumers"] == []
+    normalised = TIDEModel.normalise(data)
+    assert normalised["E"] == ["A[0]", "B[0]", "C[0]"]
+    assert normalised["I"] == [{
+        "exec_id": "B[0]",
+        "state_id": "global:@seed[v0]",
+    }]
+    assert normalised["O"] == [
+        {"exec_id": "A[0]", "state_id": "global:@seed[v0]"},
+        {"exec_id": "B[0]", "state_id": "global:@result[v0]"},
+        {"exec_id": "C[0]", "state_id": "global:@seed[v1]"},
+    ]
+
+    restored = TIDE.from_model(data)
+    assert [record.exec_id for record in restored.log] == ["A[0]", "B[0]", "C[0]"]
+    assert [record.func_name for record in restored.log] == ["A", "B", "C"]
 
 
-def test_trace_to_dict_preserves_multiple_producer_exec_seq_ids():
+def test_trace_to_dict_deduplicates_actor_and_value_enrichment():
     def execution(seq_id, name):
         return ExecRecord(
             seq_id=seq_id,
@@ -524,20 +524,41 @@ def test_trace_to_dict_preserves_multiple_producer_exec_seq_ids():
         log=[execution(0, "writer"), execution(1, "writer")],
         ocean_id="ocean",
     )
-    writer = next(
-        actor
-        for actor in trace.to_dict()["actors"]
-        if actor["name"] == "writer"
-    )
-    shared = next(
-        entry
-        for entry in trace.to_dict()["ref_versions"]
-        if (entry["ref"], entry["version"]) == ("global:@shared", 0)
-    )
+    data = trace.to_dict()
 
-    assert writer["exec_seq_ids"] == [0, 1]
-    assert shared["producers"] == [0, 1]
-    assert shared["consumers"] == []
+    assert data["actors"] == {
+        "a1": {"name": "writer", "ocean": "ocean", "runner": "runner"}
+    }
+    assert data["executions"]["0"]["actor"] == "a1"
+    assert data["executions"]["1"]["actor"] == "a1"
+    assert data["states"] == {"global:@shared[v0]": "v1"}
+    assert list(data["values"]) == ["v1"]
+    assert data["O"] == [
+        ["0", "global:@shared[v0]"],
+        ["1", "global:@shared[v0]"],
+    ]
+
+
+def test_trace_to_dict_applies_configurable_truncation():
+    tide = TIDE()
+    tide.event("writer", writes={
+        "value": TIDEOpaqueValue(
+            type_name="Thing",
+            representation="x" * 200,
+            reason="test",
+        )
+    })
+    trace = tide.trace()
+
+    assert next(iter(trace.to_dict()["values"].values()))["repr"] == "x" * 100 + "…"
+    assert next(iter(trace.to_dict(truncate_limit=20)["values"].values()))["repr"] == "x" * 20 + "…"
+    assert next(iter(trace.to_dict(truncate_limit=None)["values"].values()))["repr"] == "x" * 200
+
+
+@pytest.mark.parametrize("truncate_limit", [-1, True, "20"])
+def test_trace_to_dict_rejects_invalid_truncation_limits(truncate_limit):
+    with pytest.raises(TypeError, match="truncate_limit"):
+        create_trace_fixture().to_dict(truncate_limit=truncate_limit)
 
 def test_trace_to_dict_returns_dict():
     trace = create_trace_fixture()

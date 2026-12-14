@@ -149,9 +149,10 @@ def _relation(model, name):
     result = set()
     for entry in model[name]:
         if isinstance(entry, dict):
-            result.add((entry["exec_id"], entry["state_id"]))
+            exec_id, state_id = entry["exec_id"], entry["state_id"]
         else:
-            result.add(tuple(entry))
+            exec_id, state_id = entry
+        result.add((model.get("execution_ids", {}).get(exec_id, exec_id), state_id))
     return result
 
 
@@ -653,7 +654,8 @@ def test_forensic_contract_all_tide_surfaces_agree(forensic_run):
 
     # Branch/join shape is independently visible in Model judgments.
     actor_to_model_exec = {
-        metadata["actor"]["name"]: exec_id
+        model["actors"][metadata["actor"]]["name"]:
+        model["execution_ids"].get(exec_id, exec_id)
         for exec_id, metadata in model["executions"].items()
     }
     reachability = set(
@@ -923,7 +925,7 @@ def _actor_model_id(model, actor_name):
     matches = [
         exec_id
         for exec_id, metadata in model["executions"].items()
-        if metadata["actor"]["name"] == actor_name
+        if model["actors"][metadata["actor"]]["name"] == actor_name
     ]
     assert len(matches) == 1
     return matches[0]

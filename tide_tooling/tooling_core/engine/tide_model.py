@@ -211,6 +211,30 @@ class TIDEModel:
         missing = [field for field in ("E", "S", "I", "O") if field not in model]
         if missing:
             raise ValueError("missing " + ", ".join(missing))
+
+        execution_ids = model.pop("execution_ids", None)
+        if execution_ids is not None:
+            if not isinstance(execution_ids, dict):
+                raise TypeError("execution_ids must be a dictionary")
+
+            original_id = lambda exec_id: execution_ids.get(exec_id, exec_id)
+            model["E"] = [original_id(exec_id) for exec_id in model["E"]]
+            for relation in ("I", "O"):
+                model[relation] = [
+                    [original_id(exec_id), state_id]
+                    for exec_id, state_id in (
+                        cls._incidence_pair(entry, relation, index)
+                        for index, entry in enumerate(model[relation])
+                    )
+                ]
+
+            executions = model.get("executions")
+            if isinstance(executions, dict):
+                model["executions"] = {
+                    original_id(exec_id): enrichment
+                    for exec_id, enrichment in executions.items()
+                }
+
         normalised = {
             **model,
             "E": cls.normalise_carrier(model["E"], "E"),
@@ -431,11 +455,24 @@ class TIDEModel:
                 "TIDE Model: " + "; ".join(report["errors"])
             )
 
-        raw_model = cls.normalise(model)
+        raw_model = cls._load(model)
+        raw_model["E"] = cls.normalise_carrier(raw_model["E"], "E")
+        raw_model["S"] = cls.normalise_carrier(raw_model["S"], "S")
+        raw_model["I"] = cls._normalise_incidence(raw_model["I"], "I")
+        raw_model["O"] = cls._normalise_incidence(raw_model["O"], "O")
+        state_enrichments = raw_model.get("states")
+        if isinstance(state_enrichments, dict):
+            for enrichment in state_enrichments.values():
+                if isinstance(enrichment, dict):
+                    enrichment.pop("reference", None)
+                    enrichment.pop("version", None)
+                    enrichment.pop("value_hash", None)
+        model = cls.normalise(raw_model)
         if host is not None:
             raw_model["host"] = host
+            model["host"] = host
         projected_model, external_producer = cls._assign_external_producer(
-            copy.deepcopy(raw_model)
+            copy.deepcopy(model)
         )
         if identity_mode == "structural":
             projected_model = cls.normalise(cls.canonicalise(projected_model))
@@ -521,8 +558,11 @@ class TIDEModel:
         states, values, value_backing = {}, {}, {}
         state_projection = state_projection or {}
         enrichments = model.get("states", {})
+        value_enrichments = model.get("values", {})
         for state_id in model["S"]:
             enrichment = enrichments.get(state_id, {}) if isinstance(enrichments, dict) else {}
+            if not isinstance(enrichment, dict) and isinstance(value_enrichments, dict):
+                enrichment = value_enrichments.get(enrichment, {})
             enrichment = enrichment if isinstance(enrichment, dict) else {}
             projected = state_projection.get(state_id)
             if projected is None:
@@ -553,10 +593,13 @@ class TIDEModel:
     def _project_actors(model, ocean_id):
         actors = {}
         enrichments = model.get("executions", {})
+        actor_enrichments = model.get("actors", {})
         for exec_id in model["E"]:
             enrichment = enrichments.get(exec_id, {}) if isinstance(enrichments, dict) else {}
             enrichment = enrichment if isinstance(enrichment, dict) else {}
             actor = enrichment.get("actor", {})
+            if not isinstance(actor, dict) and isinstance(actor_enrichments, dict):
+                actor = actor_enrichments.get(actor, {})
             actor = actor if isinstance(actor, dict) else {}
             actors[exec_id] = Actor(
                 actor.get("ocean", ocean_id),
@@ -832,10 +875,7 @@ class TIDEModel:
                         edge = (exec_id, state_id)
                         if edge not in seen_inputs:
                             seen_inputs.add(edge)
-                            inputs.append({
-                                "exec_id": exec_id,
-                                "state_id": state_id,
-                            })
+                            inputs.append(list(edge))
 
                 for write in record.writes or ():
                     state_key = cls._state_key(
@@ -846,10 +886,7 @@ class TIDEModel:
                     edge = (exec_id, state_id)
                     if edge not in seen_outputs:
                         seen_outputs.add(edge)
-                        outputs.append({
-                            "exec_id": exec_id,
-                            "state_id": state_id,
-                        })
+                        outputs.append(list(edge))
 
         return inputs, outputs
 
@@ -862,6 +899,7 @@ class TIDEModel:
         states,
         *,
         enrich=True,
+        truncate_limit=100,
     ):
         model = {**model}
 
@@ -869,6 +907,8 @@ class TIDEModel:
             return model
 
         execution_enrichments = {}
+        actor_enrichments = {}
+        actor_ids = {}
         attempt_by_exec_id = {
             attempt.exec_id: attempt
             for attempt in trace._ready_attempts
@@ -877,12 +917,21 @@ class TIDEModel:
             records = cls._execution_records(execution)
             record = records[0]
             actor = record.producer_id
-            enrichment = {
-                "actor": {
+            actor_key = (
+                actor.source_actor,
+                actor.source_ocean,
+                actor.source_runner,
+            )
+            if actor_key not in actor_ids:
+                actor_id = f"a{len(actor_ids) + 1}"
+                actor_ids[actor_key] = actor_id
+                actor_enrichments[actor_id] = {
                     "name": actor.source_actor,
                     "ocean": actor.source_ocean,
                     "runner": actor.source_runner,
                 }
+            enrichment = {
+                "actor": actor_ids[actor_key]
             }
             occurrence = record.producer_occurrence_id
             if isinstance(occurrence, ActorOccurrence):
@@ -934,11 +983,15 @@ class TIDEModel:
 
         if execution_enrichments:
             model["executions"] = execution_enrichments
+            model["actors"] = actor_enrichments
 
         state_enrichments = {}
+        values = {}
+        ids = {}
         for state in states.values():
             enrichment = {}
             value = state["value"]
+            value_hash = None
 
             if not isinstance(value, __fallback__):
                 from tide_tooling.tooling_core.bundling.TIDEOpaqueValue import TIDEOpaqueValue
@@ -961,23 +1014,35 @@ class TIDEModel:
                         "Model State has no retained value identity: "
                         f"{state['state_id']}"
                     )
-                if not isinstance(retained_value, TIDEOpaqueValue):
+                if isinstance(retained_value, TIDEOpaqueValue):
+                    representation = retained_value.representation
+
+                    enrichment["repr"] = (
+                        representation[:truncate_limit] + "…"
+                        if truncate_limit is not None
+                        and len(representation) > truncate_limit
+                        else representation
+                    )
+                else:
                     enrichment["value"] = retained_value
                 enrichment["value_hash"] = value_hash
                 enrichment["value_type"] = (
-                    snapshot.type_name
+                    retained_value.type_name
+                    if isinstance(retained_value, TIDEOpaqueValue)
+                    else snapshot.type_name
                     if snapshot is not None
-                    else (
-                        retained_value.type_name
-                        if isinstance(retained_value, TIDEOpaqueValue)
-                        else type(retained_value).__name__
-                    )
+                    else type(retained_value).__name__
                 )
 
-            state_enrichments[state["state_id"]] = enrichment
+            if value_hash not in ids:
+                ids[value_hash] = f"v{len(ids) + 1}"
+                values[ids[value_hash]] = enrichment
+
+            state_enrichments[state["state_id"]] = ids[value_hash]
 
         if state_enrichments:
             model["states"] = state_enrichments
+            model["values"] = values
 
         return model
 
@@ -1045,13 +1110,8 @@ class TIDEModel:
 
         for relation in ("I", "O"):
             pairs = (
-                (
-                    entry["exec_id"],
-                    entry["state_id"],
-                )
-                if isinstance(entry, dict)
-                else entry
-                for entry in model[relation]
+                cls._incidence_pair(entry, relation, index)
+                for index, entry in enumerate(model[relation])
             )
 
             model[relation] = [
@@ -1072,6 +1132,7 @@ class TIDEModel:
         *,
         override_host_as=None,
         enrich=True,
+        truncate_limit=100,
     ):
         host = trace.host if override_host_as is None else override_host_as
 
@@ -1083,7 +1144,15 @@ class TIDEModel:
                 enrich=enrich,
             )
 
-        executions = cls._trace_executions(trace._execution_records, host)
+        source_executions = cls._trace_executions(trace._execution_records, host)
+        execution_ids = {
+            str(execution.seq_id): exec_id
+            for exec_id, execution in source_executions.items()
+        }
+        executions = {
+            alias: source_executions[exec_id]
+            for alias, exec_id in execution_ids.items()
+        }
         states = cls._trace_states(trace, trace._execution_records)
         inputs, outputs = cls._trace_incidence(trace, executions, states)
 
@@ -1092,6 +1161,7 @@ class TIDEModel:
             "S": [state["state_id"] for state in states.values()],
             "I": inputs,
             "O": outputs,
+            "execution_ids": execution_ids,
         }
 
         if host is not None:
@@ -1103,6 +1173,7 @@ class TIDEModel:
             executions,
             states,
             enrich=enrich,
+            truncate_limit=truncate_limit,
         )
         return model
 
@@ -1113,8 +1184,9 @@ class TIDEModel:
         *,
         override_host_as=None,
         enrich=True,
-        incidence_format="explicit",
+        incidence_format="pairs",
         identity_mode="literal",
+        truncate_limit=100,
     ):
         """Project this Trace as an interoperable TIDE Model."""
         cls._validate_model_export_options(
@@ -1123,11 +1195,16 @@ class TIDEModel:
             incidence_format=incidence_format,
             identity_mode=identity_mode,
         )
+        if truncate_limit is not None and (
+            type(truncate_limit) is not int or truncate_limit < 0
+        ):
+            raise TypeError("truncate_limit must be a non-negative integer or None")
 
         model = cls._project_trace(
             trace,
             override_host_as=override_host_as,
             enrich=enrich,
+            truncate_limit=truncate_limit,
         )
 
         report = cls.report_validity(model)

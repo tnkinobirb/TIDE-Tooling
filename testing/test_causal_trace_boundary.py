@@ -235,11 +235,11 @@ def test_unresolved_immediate_activity_projects_as_one_ambiguous_execution():
 
     assert len(model["E"]) == 1
     ambiguous_exec_id = model["E"][0]
-    assert "[!" in ambiguous_exec_id
+    assert "[!" in model["execution_ids"][ambiguous_exec_id]
     assert model["executions"][ambiguous_exec_id]["ambiguous"] is True
     assert model["executions"][ambiguous_exec_id]["status"] == "ambiguous"
     assert {
-        entry["state_id"]
+        entry[1]
         for entry in model["O"]
     } == {
         "global:first[v0]",

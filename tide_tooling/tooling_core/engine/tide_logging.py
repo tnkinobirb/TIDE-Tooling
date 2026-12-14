@@ -1024,80 +1024,17 @@ class Trace:
             for execution in self._execution_records
         ))
 
-    def to_dict(self, *, serialise_events=True):
-        """Return the Trace summary, optionally serialising retained Events."""
-        if not isinstance(serialise_events, bool):
-            raise TypeError("serialise_events must be a bool")
-
-        events = self.events
-        if serialise_events and self._event_log is not None:
-            events = self._event_log.to_event_bundle().to_dict()
-
-        def exec_seq_ids(exec_ids):
-            return sorted(
-                self._index.exec_by_exec_id[exec_id].seq_id
-                for exec_id in exec_ids
+    def to_dict(self, truncate_limit: int | None = 100):
+        import json
+        return json.loads(
+            json.dumps(
+                self.to_model(
+                    enrich=True,
+                    truncate_limit=truncate_limit,
+                ),
+                default=repr,
             )
-
-        return {
-            "type": "trace",
-            "name": self.name,
-            "ocean_id": self.ocean_id,
-            "sources": [
-                {
-                    "run": runner_id,
-                    "pipeline_id": pipeline_id,
-                    "pipeline": self._get_pipeline_named_tuple_from_id(
-                        pipeline_id
-                    )[1],
-                    "exec_seq_ids": [
-                        execution.seq_id
-                        for execution in self._execution_records
-                        if execution.runner_id == runner_id
-                        and execution.pipeline_id == pipeline_id
-                    ],
-                }
-                for runner_id, pipeline_id in self._sources()
-            ],
-            "actors": [
-                {
-                    **actor.to_dict(),
-                    "exec_seq_ids": exec_seq_ids(exec_ids),
-                }
-                for actor, exec_ids in self._index.actor_to_exec_ids.items()
-            ],
-            "from_cas": self.from_cas,
-            "bundle_context": copy.deepcopy(self._bundle_context),
-            "model_context": copy.deepcopy(self._model_context),
-            "host": copy.deepcopy(self.host),
-            "host_record": copy.deepcopy(self._host_record),
-            "events": events,
-            "value_hashes": sorted(self._index.value_by_hash),
-            "references": sorted(self._index.seen_refs),
-            "ref_versions": [
-                {
-                    "ref": ref,
-                    "version": version,
-                    "value_hash": value_hash,
-                    "producers": exec_seq_ids(
-                        self._index.producer_exec_ids_by_ref_version.get(
-                            (ref, version),
-                            (),
-                        )
-                    ),
-                    "consumers": exec_seq_ids(
-                        self._index.consumer_exec_ids_by_ref_version.get(
-                            (ref, version),
-                            (),
-                        )
-                    ),
-                }
-                for (ref, version), value_hash in sorted(
-                    self._index.value_hash_by_ref_version.items(),
-                    key=repr,
-                )
-            ],
-        }
+        )
 
     def _tide_diff_evidence(self):
         """Project only recorded, identity-scoped Trace evidence."""
@@ -1314,8 +1251,9 @@ class Trace:
         *,
         override_host_as=None,
         enrich=True,
-        incidence_format="explicit",
+        incidence_format="pairs",
         identity_mode="literal",
+        truncate_limit=100,
     ):
         """Project this Trace as a TIDE Model."""
         from tide_tooling.tooling_core.engine.tide_model import TIDEModel
@@ -1326,6 +1264,7 @@ class Trace:
             enrich=enrich,
             incidence_format=incidence_format,
             identity_mode=identity_mode,
+            truncate_limit=truncate_limit,
         )
 
 

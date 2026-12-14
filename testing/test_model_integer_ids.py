@@ -20,7 +20,7 @@ def assert_kernel(model):
     assert set(model["E"]) == {42, "42", 0}
     assert set(model["S"]) == {42, "42"}
     for relation in ("I", "O"):
-        assert {(edge["exec_id"], edge["state_id"]) for edge in model[relation]} == {
+        assert {tuple(edge) for edge in model[relation]} == {
             tuple(edge) for edge in MODEL[relation]
         }
 

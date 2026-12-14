@@ -54,7 +54,7 @@ def _model_execution_id(model, name):
     matches = [
         identity
         for identity, metadata in model["executions"].items()
-        if metadata["actor"]["name"] == name
+        if model["actors"][metadata["actor"]]["name"] == name
     ]
     assert len(matches) == 1
     return matches[0]
@@ -354,8 +354,8 @@ def test_heavy_power_user_failed_execution_is_inspectable_without_invented_outpu
         ).exists
         model = trace.to_model(enrich=True, incidence_format="pairs")
         assert not any(
-            metadata.get("reference") == "global:should_not_exist"
-                for metadata in model.get("states", {}).values()
+            state_id.startswith("global:should_not_exist[")
+            for state_id in model["S"]
         )
 
 

@@ -472,6 +472,10 @@ O = Outputs
 model = trace.to_model()
 ```
 
+`trace.to_dict()` returns a JSON-safe, enriched view of the same Model.
+Representations are truncated to 100 characters by default. Supply another
+`truncate_limit`, or `None` to retain complete representations.
+
 A Model may carry enrichment, but it is not intended to be a lossless
 serialization of a full TIDE Trace.
 
